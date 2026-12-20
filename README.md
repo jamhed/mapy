@@ -55,8 +55,10 @@ replies are never cached.
 
 ## Cache
 
-Requests take an optional cache (default `new FileCache('cache')`). To fetch one query again and overwrite its entry,
-wrap the cache in `RefreshCache`:
+Requests take an optional cache (default `new FileCache('cache')`, which creates its directory if missing). Request
+functions look an entry up with `get`, which resolves to `undefined` on a miss; `FileCache` deletes a corrupt entry and
+treats it as a miss, and writes each entry atomically. To fetch one query again and overwrite its entry, wrap the cache
+in `RefreshCache`:
 
 ```ts
 import { Detail, FileCache, RefreshCache } from "mapycz-api";

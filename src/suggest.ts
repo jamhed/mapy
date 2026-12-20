@@ -9,7 +9,8 @@ export async function request(
 ): Promise<Result[]> {
   const url = new URL(baseUrl + '/suggest');
   const key = cacher.key({ ...params, request: url });
-  if (cacher.is(key)) return cacher.get(key);
+  const cached = await cacher.get(key);
+  if (cached !== undefined) return cached;
   logger.info({ url }, 'fetching');
   Object.entries(params).forEach(([key, value]) => url.searchParams.set(key, value.toString()));
   const response = await fetch(url);

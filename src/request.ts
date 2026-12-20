@@ -48,12 +48,9 @@ export async function xfrpc(
   }
 
   const key = cacher.key({ ..._options, ...{ method, args } });
-  if (cacher.is(key)) {
-    const cached = await cacher.get(key);
-    // Why: older versions cached error replies; drop them and fetch again.
-    if (errorStatus(cached) === undefined) return cached;
-    await cacher.delete(key);
-  }
+  const cached = await cacher.get(key);
+  // Why: older versions cached error replies; such an entry is a miss and gets overwritten.
+  if (cached !== undefined && errorStatus(cached) === undefined) return cached;
 
   const response = await fetch(_options.url, {
     body: new Uint8Array(serializeCall(method, args, _options.hints)),
