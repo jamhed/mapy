@@ -102,14 +102,19 @@ test('RefreshCache: a 404 or 410 body or HTTP status deletes the entry; 500 keep
 test('the cache write is awaited: the call settles only after set, and a failed set rejects it', async () => {
   const cache = new InMemoryCache();
   let release;
+  let entered;
   const gate = new Promise((resolve) => (release = resolve));
+  const inSet = new Promise((resolve) => (entered = resolve));
   cache.set = async () => {
+    entered();
     await gate;
   };
   mockFetch({ result: [{ sentence: 'w' }] });
   let settled = false;
   const pending = Suggest.request({ phrase: 'w' }, cache).finally(() => (settled = true));
-  await new Promise((resolve) => setTimeout(resolve, 20));
+  await inSet;
+  // Why: let any continuation that does not wait for set run before checking.
+  await new Promise((resolve) => setImmediate(resolve));
   assert.equal(settled, false);
   release();
   assert.deepEqual(await pending, [{ sentence: 'w' }]);

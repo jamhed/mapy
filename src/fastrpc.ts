@@ -55,7 +55,7 @@ export class FrpcFault extends Error {
 
 let _hints: null | any = null;
 let _path: string[] = [];
-let _data: Uint8Array;
+let _data: Uint8Array = new Uint8Array();
 let _pointer = 0;
 
 interface Dict {
@@ -601,15 +601,20 @@ export function serializeCall(method: string, args: any[], hints?: Hints) {
 }
 
 export function parse(data: Uint8Array) {
+  // Why: copying first runs any caller code (e.g. a subclass getter) before the shared state changes, and
+  // restoring the outer state keeps a parse nested in such code from corrupting the outer one.
+  const bytes = Uint8Array.from(data);
+  const outerData = _data;
+  const outerPointer = _pointer;
   surrogateFlag = false;
   _pointer = 0;
-  _data = data;
+  _data = bytes;
 
   try {
     return _parse();
   } finally {
-    _data = new Uint8Array();
-    _pointer = 0;
+    _data = outerData;
+    _pointer = outerPointer;
   }
 }
 

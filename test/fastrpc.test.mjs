@@ -142,3 +142,14 @@ test('serialize is reentrant and reads each struct member once', () => {
   assert.equal(reads, 1);
   assert.deepEqual(actual, serialize({ x: { a: 2, b: 3 }, y: 1 }, hints));
 });
+
+test('a parse nested in caller code (a subclass length getter) does not corrupt the outer parse', () => {
+  class Nested extends Uint8Array {
+    get length() {
+      assert.equal(parse(reply(serialize('inner'))), 'inner');
+      return super.length;
+    }
+  }
+  const outer = Nested.from(reply(serialize({ a: [1, 'two', 3.5] })));
+  assert.deepEqual(parse(outer), { a: [1, 'two', 3.5] });
+});
