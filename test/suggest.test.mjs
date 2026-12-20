@@ -120,3 +120,12 @@ test('the cache write is awaited: the call settles only after set, and a failed 
   };
   await assert.rejects(Suggest.request({ phrase: 'v' }, cache), (e) => e === writeError);
 });
+
+test('the cache key is the query URL: NaN and Infinity counts do not collide', async () => {
+  const cache = new InMemoryCache();
+  const calls = mockFetch({ result: [] });
+  await Suggest.request({ phrase: 'a', count: NaN }, cache);
+  await Suggest.request({ phrase: 'a', count: Infinity }, cache);
+  await Suggest.request({ phrase: 'a', count: Infinity }, cache);
+  assert.equal(calls.length, 2);
+});

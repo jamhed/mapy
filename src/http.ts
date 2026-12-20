@@ -49,7 +49,9 @@ export function errorStatus(result: unknown): number | undefined {
   return typeof status === 'number' && status >= 400 ? status : undefined;
 }
 
-/** A non-null object that is not an array. */
+/** A plain record: a non-null object whose prototype is `Object.prototype` or null (not an array, Date, ...). */
 export function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
+  if (typeof value !== 'object' || value === null) return false;
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
 }

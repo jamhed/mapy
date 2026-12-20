@@ -79,8 +79,13 @@ export async function request(
     ],
     { url: baseUrl + '/tplanner' },
     cacher,
-    (r) => Array.isArray(r?.altRoutes) && r.altRoutes.every(isObject),
-    'altRoutes is not an array of objects'
+    (r) =>
+      Array.isArray(r?.altRoutes) &&
+      r.altRoutes.every(
+        (route: unknown) =>
+          isObject(route) && (route.altitude === undefined || isObject(route.altitude))
+      ),
+    'altRoutes is not an array of objects with an optional altitude object'
   );
   for (const route of response.altRoutes) {
     if (isObject(route.altitude)) route.altitude = normalizeAltitude(route.altitude);

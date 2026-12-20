@@ -73,12 +73,13 @@ export async function xfrpc(
     Accept: 'application/x-frpc',
     'Content-Type': 'application/x-frpc'
   };
-  for (const { name, value } of _options.headers) {
+  const extraHeaders = _options.headers ?? [];
+  for (const { name, value } of extraHeaders) {
     headers[name] = value;
   }
 
   // Why: JSON would map null, NaN and Infinity arguments to one key; the encoded call keeps them apart.
-  const key = cacher.key({ url: _options.url, headers: _options.headers, call: toHex(body) });
+  const key = cacher.key({ url: _options.url, headers: extraHeaders, call: toHex(body) });
   const cached = await cacher.get(key);
   // Why: older versions cached error and invalid replies; such an entry is a miss and gets overwritten.
   if (cached !== undefined && errorStatus(cached) === undefined && validate(cached)) return cached;

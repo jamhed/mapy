@@ -104,8 +104,8 @@ const poi = await Detail.request("osm", 129440502, { lang: ["en"] }, new Refresh
 - `Detail.request` rejects for a removed POI (status 404) instead of resolving with `undefined`.
 - Route `altitude`: `gain` and `loss` are the canonical fields; `elevationGain` and `elevationLoss` are deprecated
   aliases. The legacy `altitude`, `geometryCode` and `lengths` fields are now optional, and so is `AltRoute.altitude`.
-- `xfrpc` cache keys changed, so existing Detail and Route cache entries miss once after the upgrade and are
-  fetched again.
+- Cache keys changed (`xfrpc` keys come from the encoded call, Suggest keys from the query URL), so existing
+  Detail, Route and Suggest cache entries miss once after the upgrade and are fetched again.
 - A custom `Cache` subclass gains `delete(key)`, and its `get(key)` must resolve to `undefined` on a miss: request
   functions no longer call `is(key)`.
 - Cache writes are awaited, so a failed write rejects the request.

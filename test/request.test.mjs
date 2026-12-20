@@ -309,3 +309,26 @@ test('an unencodable argument or a bad timeout rejects with MapyError status 0 b
   await xfrpc('m', [], { url: URL_, timeout: 2 ** 31 - 1 }, new InMemoryCache());
   assert.equal(calls.length, 1);
 });
+
+test('a Date poi or a non-object altitude is rejected and not cached', async () => {
+  const cache = new InMemoryCache();
+  mockFetch({ status: 200, poi: new Date(0) });
+  await assert.rejects(
+    Detail.request('osm', 7, {}, cache),
+    (e) => e instanceof MapyError && e.status === 0
+  );
+  mockFetch({ status: 200, altRoutes: [{ altitude: 'bad' }] });
+  await assert.rejects(
+    Route.request({ x: 14.4, y: 50.1 }, { x: 14.5, y: 50.2 }, 'fast', {}, cache),
+    (e) => e instanceof MapyError && e.status === 0
+  );
+  assert.deepEqual(cache.store, {});
+});
+
+test('headers: undefined is treated as no extra headers', async () => {
+  mockFetch({ status: 200, ok: true });
+  assert.deepEqual(await xfrpc('m', [], { url: URL_, headers: undefined }, new InMemoryCache()), {
+    status: 200,
+    ok: true
+  });
+});

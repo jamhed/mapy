@@ -10,12 +10,13 @@ export async function request(
 ): Promise<Result[]> {
   const merged = { count: 5, lang: 'en', ...params };
   const url = new URL(baseUrl + '/suggest');
-  const key = cacher.key({ ...merged, request: url });
-  const cached = await cacher.get(key);
-  if (Array.isArray(cached)) return cached;
   for (const [name, value] of Object.entries(merged)) {
     if (value !== undefined && value !== null) url.searchParams.set(name, String(value));
   }
+  // Why: the query URL is what is fetched; JSON of the params would map NaN and Infinity to null.
+  const key = cacher.key({ request: url.href });
+  const cached = await cacher.get(key);
+  if (Array.isArray(cached)) return cached;
   logger.debug({ url }, 'fetching');
   const response = await fetchOrFail('suggest', url, {}, cacher, key);
   let body: Response;
