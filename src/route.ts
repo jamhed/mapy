@@ -55,7 +55,7 @@ export async function request(
   const start = Coord.toString([new Coord(startPoint.x, startPoint.y)]);
   const end = Coord.toString([new Coord(endPoint.x, endPoint.y)]);
 
-  return await xfrpc(
+  const response: Response = await xfrpc(
     'alterRoute',
     [
       [
@@ -79,6 +79,17 @@ export async function request(
     { url: baseUrl + '/tplanner' },
     cacher
   );
+  for (const route of response.altRoutes ?? []) {
+    if (route.altitude) route.altitude = normalizeAltitude(route.altitude);
+  }
+  return response;
+}
+
+/** Fills `gain`/`loss` and the deprecated `elevationGain`/`elevationLoss` from whichever the API sent. */
+export function normalizeAltitude(altitude: Partial<Altitude>): Altitude {
+  const gain = altitude.gain ?? altitude.elevationGain ?? 0;
+  const loss = altitude.loss ?? altitude.elevationLoss ?? 0;
+  return { ...altitude, gain, loss, elevationGain: gain, elevationLoss: loss };
 }
 
 export interface Response {
@@ -145,9 +156,30 @@ export interface Data {
 }
 
 export interface Altitude {
-  altitude: number[];
-  geometryCode: string;
+  /** Total ascent in metres. */
+  gain: number;
+  /** Total descent in metres. */
+  loss: number;
+  /** @deprecated Use `gain`. */
   elevationGain: number;
+  /** @deprecated Use `loss`. */
   elevationLoss: number;
-  lengths: number[];
+  min?: number;
+  max?: number;
+  length?: number;
+  data?: AltitudePoint[];
+  /** Legacy API only. */
+  altitude?: number[];
+  /** Legacy API only. */
+  geometryCode?: string;
+  /** Legacy API only. */
+  lengths?: number[];
+}
+
+export interface AltitudePoint {
+  lon: number;
+  lat: number;
+  alt: number;
+  niceAlt: number;
+  dist: number;
 }

@@ -1,7 +1,7 @@
 {
   "name": "mapycz-api",
   "description": "mapy.cz fastrpc and REST interfaces",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "type": "module",
   "license": "MIT",
   "author": {
@@ -9,10 +9,13 @@
     "email": "jamhedd@gmail.com"
   },
   "scripts": {
-    "pub": "rm -rf dist; npx tsc && npx tsc-esm-fix && npm publish",
-    "lint": "npx prettier -w src"
+    "build": "rm -rf dist && tsc && tsc-esm-fix",
+    "typecheck": "tsc --noEmit",
+    "check": "prettier --check src && tsc --noEmit",
+    "pub": "pnpm check && pnpm build && pnpm publish",
+    "lint": "prettier -w src"
   },
-  "repository": "git://github.com/jamhed/mapy.git",
+  "repository": "github:jamhed/mapy",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "tags": [

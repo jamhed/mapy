@@ -13,6 +13,7 @@ export class Cache {
   }
   async get(_key: string): Promise<any> {}
   async set(_key: string, _value: any) {}
+  async delete(_key: string) {}
 }
 
 export class InMemoryCache extends Cache {
@@ -29,6 +30,9 @@ export class InMemoryCache extends Cache {
   }
   async set(key: string, value: any) {
     this.store[key] = value;
+  }
+  async delete(key: string) {
+    delete this.store[key];
   }
 }
 
@@ -51,5 +55,25 @@ export class FileCache extends Cache {
   async set(key: string, value: any) {
     logger.debug({ key }, 'cache write');
     return fsp.writeFile(this.path(key), JSON.stringify(value));
+  }
+  async delete(key: string) {
+    logger.debug({ key }, 'cache delete');
+    await fsp.rm(this.path(key), { force: true });
+  }
+}
+
+/** Wraps a cache so lookups always miss: the query is fetched again and its entry overwritten. */
+export class RefreshCache extends Cache {
+  constructor(private inner: Cache) {
+    super();
+  }
+  key(obj: any) {
+    return this.inner.key(obj);
+  }
+  async set(key: string, value: any) {
+    return this.inner.set(key, value);
+  }
+  async delete(key: string) {
+    return this.inner.delete(key);
   }
 }

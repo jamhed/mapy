@@ -48,15 +48,47 @@ export async function xfrpc(
   }
 
   const key = cacher.key({ ..._options, ...{ method, args } });
-  if (cacher.is(key)) return cacher.get(key);
+  if (cacher.is(key)) {
+    const cached = await cacher.get(key);
+    // Why: older versions cached error replies; drop them and fetch again.
+    if (errorStatus(cached) === undefined) return cached;
+    await cacher.delete(key);
+  }
 
   const response = await fetch(_options.url, {
     body: new Uint8Array(serializeCall(method, args, _options.hints)),
     method: 'POST',
     headers
   });
+  if (!response.ok) {
+    throw new MapyError(method, response.status, response.statusText);
+  }
 
   const result = parse(new Uint8Array(await response.arrayBuffer()));
-  cacher.set(key, result);
+  const status = errorStatus(result);
+  if (status !== undefined) {
+    throw new MapyError(method, status, String(result.statusMessage ?? ''));
+  }
+  await cacher.set(key, result);
   return result;
+}
+
+/** A mapy.cz call that failed: HTTP error or an error `status` in the reply (e.g. 404 for a removed POI). */
+export class MapyError extends Error {
+  readonly method: string;
+  readonly status: number;
+  readonly statusMessage: string;
+  constructor(method: string, status: number, statusMessage: string) {
+    super(`mapy.cz ${method}: ${status} ${statusMessage}`.trim());
+    this.name = 'MapyError';
+    this.method = method;
+    this.status = status;
+    this.statusMessage = statusMessage;
+  }
+}
+
+function errorStatus(result: unknown): number | undefined {
+  if (typeof result !== 'object' || result === null || !('status' in result)) return undefined;
+  const { status } = result;
+  return typeof status === 'number' && (status < 200 || status >= 300) ? status : undefined;
 }

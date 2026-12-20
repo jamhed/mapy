@@ -46,3 +46,19 @@ const details = await Detail.request(source, id, {
   "lang": ["en"]
 });
 ```
+
+## Errors
+
+A failed call (HTTP error, or an error `status` in the reply, such as 404 for a removed POI) throws `MapyError`
+with `method`, `status` and `statusMessage`. Error replies are never cached.
+
+## Cache
+
+Requests take an optional cache (default `new FileCache('cache')`). To fetch one query again and overwrite its entry,
+wrap the cache in `RefreshCache`:
+
+```ts
+import { Detail, FileCache, RefreshCache } from "mapycz-api";
+
+const poi = await Detail.request("osm", 129440502, { lang: ["en"] }, new RefreshCache(new FileCache()));
+```

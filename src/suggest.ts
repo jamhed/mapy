@@ -1,6 +1,7 @@
 import { type Cache, FileCache } from './cache';
 import { baseUrl } from './config';
 import logger from './logger';
+import { MapyError } from './request';
 
 export async function request(
   params: Partial<Request> = { count: 5, lang: 'en' },
@@ -12,7 +13,7 @@ export async function request(
   logger.info({ url }, 'fetching');
   Object.entries(params).forEach(([key, value]) => url.searchParams.set(key, value.toString()));
   const response = await fetch(url);
-  logger.info(response);
+  if (!response.ok) throw new MapyError('suggest', response.status, response.statusText);
   const decodedResponse = (await response.json()) as Response;
   cacher.set(key, decodedResponse.result);
   return decodedResponse.result;

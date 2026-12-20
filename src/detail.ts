@@ -1,6 +1,6 @@
 import { Cache, FileCache } from './cache';
 import { baseUrl } from './config';
-import { xfrpc } from './request';
+import { MapyError, xfrpc } from './request';
 
 export async function request(
   kind: Kind,
@@ -9,6 +9,7 @@ export async function request(
   cacher: Cache = new FileCache()
 ): Promise<Poi> {
   const re = await xfrpc('detail', [kind, id, detail], { url: baseUrl + '/poiagg' }, cacher);
+  if (!re?.poi) throw new MapyError('detail', 404, `no poi for ${kind}/${id}`);
   return re.poi as Poi;
 }
 
