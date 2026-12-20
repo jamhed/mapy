@@ -62,9 +62,8 @@ interface Dict {
   [name: string]: any;
 }
 
-export interface Hints {
-  [name: string]: string;
-}
+/** A scalar hint ('float' or 'binary') for the whole value, or hints by dotted path of keys and indexes. */
+export type Hints = string | { [path: string]: string };
 
 type BYTES = number[];
 
@@ -91,61 +90,65 @@ function _getInt(bytes: number) {
   return result;
 }
 
+/**
+ * Decodes `length` bytes of UTF-8; a sequence must not cross the declared end of the string.
+ */
 function _decodeUTF8(length: number) {
-  /* pouzite optimalizace:
-   * - pracujeme nad stringem namisto pole; FF i IE to kupodivu (!) maji rychlejsi
-   * - while namisto for
-   * - cachovani fromCharcode, _data i _pointer
-   * - vyhozeni _getByte
-   */
-  let remain = length;
-  let result = '';
+  const end = _pointer + length;
 
-  if (!length) {
-    return result;
-  }
-
-  if (_pointer + length > _data.length) {
+  if (end > _data.length) {
     throw new Error('Cannot read string from buffer');
   }
 
-  let c = 0,
-    c1 = 0,
-    c2 = 0,
-    c3 = 0;
-  let SfCC = String.fromCharCode;
-  let data = _data;
+  const SfCC = String.fromCharCode;
+  const data = _data;
   let pointer = _pointer;
+  let result = '';
 
-  while (1) {
-    remain--;
-    c = data[pointer];
-    pointer += 1; /* FIXME safari bug */
-    if (c < 128) {
+  while (pointer < end) {
+    const c = data[pointer++];
+
+    if (c < 0x80) {
       result += SfCC(c);
-    } else if (c > 191 && c < 224) {
-      c1 = data[pointer] & 63;
-      pointer += 1; /* FIXME safari bug */
-      result += SfCC(((c & 31) << 6) | c1);
-      remain -= 1;
-    } else if (c < 240) {
-      c1 = data[pointer++] & 63;
-      c2 = data[pointer++] & 63;
-      let cp = ((c & 15) << 12) | (c1 << 6) | c2;
+      continue;
+    }
+
+    let extra;
+    if (c >= 0xc0 && c < 0xe0) {
+      extra = 1;
+    } else if (c >= 0xe0 && c < 0xf0) {
+      extra = 2;
+    } else if (c >= 0xf0 && c < 0xf8) {
+      extra = 3;
+    } else if (c >= 0xf8 && c < 0xfc) {
+      extra = 4;
+    } else if (c >= 0xfc && c < 0xfe) {
+      extra = 5;
+    } else {
+      throw new Error(`Invalid UTF-8 lead byte 0x${c.toString(16)} in FRPC string`);
+    }
+
+    if (pointer + extra > end) {
+      throw new Error('FRPC string overruns its declared length');
+    }
+
+    let cp = c & (0x3f >> extra);
+    for (let i = 0; i < extra; i++) {
+      const next = data[pointer++];
+      if ((next & 0xc0) !== 0x80) {
+        throw new Error(`Invalid UTF-8 continuation byte 0x${next.toString(16)} in FRPC string`);
+      }
+      cp = (cp << 6) | (next & 0x3f);
+    }
+
+    if (extra <= 2) {
       result += SfCC(cp);
-      remain -= 2;
 
       /* zapamatovat si, ze jsme narazili na (nekorektni) surrogate pair */
-      if (cp >= 55296 && cp <= 56319) {
+      if (cp >= 0xd800 && cp <= 0xdbff) {
         surrogateFlag = true;
       }
-    } else if (c < 248) {
-      /* 4 byte stuff */
-      c1 = data[pointer++] & 63;
-      c2 = data[pointer++] & 63;
-      c3 = data[pointer++] & 63;
-      let cp = ((c & 0x07) << 0x12) | (c1 << 0x0c) | (c2 << 0x06) | c3;
-
+    } else if (extra === 3) {
       if (cp > 0xffff) {
         /* surrogates */
         cp -= 0x10000;
@@ -153,29 +156,11 @@ function _decodeUTF8(length: number) {
         cp = (cp & 0x3ff) | 0xdc00;
       }
       result += SfCC(cp);
-      remain -= 3;
-    } else if (c < 252) {
-      /* 5 byte stuff, throw away */
-      pointer += 4;
-      remain -= 4;
-    } else {
-      /* 6 byte stuff, throw away */
-      pointer += 5;
-      remain -= 5;
     }
-
-    if (pointer > data.length) {
-      throw new Error('Cannot read string from buffer');
-    }
-
-    /* pokud bylo na vstupu nevalidni UTF-8, mohli jsme podlezt... */
-    if (remain <= 0) {
-      break;
-    }
+    /* 5 and 6 byte stuff, throw away */
   }
 
-  /* normalne je v tuto chvili remain = 0; pokud byla ale na vstupu chyba, mohlo klesnout pod nulu. vratime pointer na spravny konec stringu */
-  _pointer = pointer + remain;
+  _pointer = end;
 
   return result;
 }
@@ -464,25 +449,24 @@ function _serializeArray(result: BYTES, data: any[]) {
 }
 
 function _serializeStruct(result: BYTES, data: Dict) {
-  let numMembers = 0;
+  /* Why: read each member once, so getters run once and the count matches what is written. */
+  const members: [string, any][] = [];
 
-  for (let p in data) {
-    if (data[p] !== undefined) {
-      numMembers++;
+  for (const p in data) {
+    const value = data[p];
+    if (value !== undefined) {
+      members.push([p, value]);
     }
   }
 
   let first = TYPE_STRUCT << 3;
-  let intData = _encodeInt(numMembers);
+  let intData = _encodeInt(members.length);
   first += intData.length - 1;
 
   result.push(first);
   _append(result, intData);
 
-  for (let p in data) {
-    if (data[p] === undefined) {
-      continue;
-    }
+  for (const [p, value] of members) {
     let strData = _encodeUTF8(p);
     if (strData.length > 255) {
       throw new Error(`FRPC struct key is longer than 255 bytes: ${p.slice(0, 32)}...`);
@@ -490,7 +474,7 @@ function _serializeStruct(result: BYTES, data: Dict) {
     result.push(strData.length);
     _append(result, strData);
     _path.push(p);
-    _serializeValue(result, data[p]);
+    _serializeValue(result, value);
     _path.pop();
   }
 }
@@ -559,18 +543,29 @@ function _getHint() {
   return _hints && _hints[_path.join('.')];
 }
 
-export function serialize(data: any, hints?: Hints) {
-  let result: number[] = [];
+/**
+ * Runs `fn` with `hints` and an empty path, restoring the previous ones afterwards,
+ * so a getter that calls `serialize` does not disturb the outer call.
+ */
+function _withHints<T>(hints: Hints | undefined, fn: () => T): T {
+  const savedHints = _hints;
+  const savedPath = _path;
 
+  _hints = hints ?? null;
   _path = [];
-  _hints = hints;
 
   try {
-    _serializeValue(result, data);
+    return fn();
   } finally {
-    _hints = null;
-    _path = [];
+    _hints = savedHints;
+    _path = savedPath;
   }
+}
+
+export function serialize(data: any, hints?: Hints) {
+  const result: BYTES = [];
+
+  _withHints(hints, () => _serializeValue(result, data));
 
   return result;
 }
@@ -580,20 +575,27 @@ export function serialize(data: any, hints?: Hints) {
  * pak mnozina dvojic "cesta":"datovy typ"; cesta je teckami dodelena posloupnost
  * klicu a/nebo indexu v datech. Typ je "float" nebo "binary".
  */
-export function serializeCall(method: string, data: any, hints?: Hints) {
-  let result = serialize(data, hints);
+export function serializeCall(method: string, args: any[], hints?: Hints) {
+  if (!Array.isArray(args)) {
+    throw new Error('FRPC call arguments must be an array');
+  }
 
-  /* utrhnout hlavicku pole (dva bajty) */
-  result.shift();
-  result.shift();
+  const encodedMethod = _encodeUTF8(method);
 
-  let encodedMethod = _encodeUTF8(method);
+  if (encodedMethod.length > 255) {
+    throw new Error(`FRPC method name is longer than 255 bytes: ${method.slice(0, 32)}...`);
+  }
 
-  result.unshift.apply(result, encodedMethod);
-  result.unshift(encodedMethod.length);
+  const result: BYTES = [0xca, 0x11, 0x02, 0x01, TYPE_CALL << 3, encodedMethod.length];
+  _append(result, encodedMethod);
 
-  result.unshift(TYPE_CALL << 3);
-  result.unshift(0xca, 0x11, 0x02, 0x01);
+  _withHints(hints, () => {
+    for (let i = 0; i < args.length; i++) {
+      _path.push(i.toString());
+      _serializeValue(result, args[i]);
+      _path.pop();
+    }
+  });
 
   return result;
 }
