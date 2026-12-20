@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import fsp from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { after, afterEach, test } from 'node:test';
@@ -34,13 +36,42 @@ test('FileCache get: miss is undefined, set round-trips, writes leave no temp fi
   assert.deepEqual(fs.readdirSync(dir), [key]);
 });
 
-test('FileCache get: a corrupt entry is deleted and is a miss', async () => {
+test('FileCache get: a corrupt entry is a miss and is left for set to overwrite', async () => {
   const dir = freshDir();
   const cache = new FileCache(dir);
   const key = cache.key({ a: 2 });
   fs.writeFileSync(path.join(dir, key), '{"truncated');
   assert.equal(await cache.get(key), undefined);
-  assert.equal(fs.existsSync(path.join(dir, key)), false);
+  assert.equal(fs.readFileSync(path.join(dir, key), 'utf8'), '{"truncated');
+  await cache.set(key, { ok: true });
+  assert.deepEqual(await cache.get(key), { ok: true });
+});
+
+test('FileCache set: a failed rename rejects with its own error and removes the temp file', async () => {
+  const dir = freshDir();
+  const cache = new FileCache(dir);
+  const key = cache.key({ a: 3 });
+  fs.mkdirSync(path.join(dir, key, 'blocker'), { recursive: true });
+  await assert.rejects(cache.set(key, 1), (e) => e.syscall === 'rename');
+  assert.deepEqual(fs.readdirSync(dir), [key]);
+});
+
+test('FileCache set: a failed cleanup does not mask the rename error', async () => {
+  const dir = freshDir();
+  const cache = new FileCache(dir);
+  const key = cache.key({ a: 4 });
+  fs.mkdirSync(path.join(dir, key, 'blocker'), { recursive: true });
+  const realRm = fsp.rm;
+  fsp.rm = async () => {
+    throw new Error('cleanup failed');
+  };
+  syncBuiltinESMExports();
+  try {
+    await assert.rejects(cache.set(key, 1), (e) => e.syscall === 'rename');
+  } finally {
+    fsp.rm = realRm;
+    syncBuiltinESMExports();
+  }
 });
 
 test('FileCache rejects keys that are not 32 hex digits', async () => {

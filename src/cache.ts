@@ -57,7 +57,7 @@ export class FileCache extends Cache {
     if (!KEY_RE.test(key)) throw new Error(`invalid cache key: ${JSON.stringify(key)}`);
     return path.join(this.cachePath, key);
   }
-  /** Resolves to `undefined` on a miss; a corrupt entry is deleted and counts as a miss. */
+  /** Resolves to `undefined` on a miss; a corrupt entry counts as a miss and is left for the refetch to overwrite. */
   async get(key: string) {
     logger.debug({ key }, 'cache read');
     let text: string;
@@ -70,8 +70,8 @@ export class FileCache extends Cache {
     try {
       return JSON.parse(text);
     } catch (e) {
-      logger.warn({ key, error: String(e) }, 'corrupt cache entry deleted');
-      await this.delete(key);
+      // Why: deleting here could remove a valid entry that a concurrent set renamed into place meanwhile.
+      logger.warn({ key, error: String(e) }, 'corrupt cache entry ignored');
       return undefined;
     }
   }
@@ -83,7 +83,11 @@ export class FileCache extends Cache {
       await fsp.writeFile(tmp, JSON.stringify(value));
       await fsp.rename(tmp, target);
     } catch (e) {
-      await fsp.rm(tmp, { force: true });
+      try {
+        await fsp.rm(tmp, { force: true });
+      } catch (cleanup) {
+        logger.warn({ tmp, error: String(cleanup) }, 'cache temp file not removed');
+      }
       throw e;
     }
   }
