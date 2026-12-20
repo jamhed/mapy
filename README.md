@@ -49,8 +49,9 @@ const details = await Detail.request(source, id, {
 
 ## Errors
 
-A failed call (HTTP error, or an error `status` in the reply, such as 404 for a removed POI) throws `MapyError`
-with `method`, `status` and `statusMessage`. Error replies are never cached.
+A failed call (HTTP error, an error `status` in the reply, such as 404 for a removed POI, or an FRPC fault) throws
+`MapyError` with `method`, `status` and `statusMessage`; for a fault they hold its fault code and message. Error
+replies are never cached.
 
 ## Cache
 

@@ -1,5 +1,5 @@
 import { Cache, FileCache } from './cache';
-import { type Hints, parse, serializeCall } from './fastrpc';
+import { FrpcFault, type Hints, parse, serializeCall } from './fastrpc';
 
 export interface FetchOptions {
   cache: Cache;
@@ -64,7 +64,7 @@ export async function xfrpc(
     throw new MapyError(method, response.status, response.statusText);
   }
 
-  const result = parse(new Uint8Array(await response.arrayBuffer()));
+  const result = parseReply(method, new Uint8Array(await response.arrayBuffer()));
   const status = errorStatus(result);
   if (status !== undefined) {
     throw new MapyError(method, status, String(result.statusMessage ?? ''));
@@ -73,7 +73,10 @@ export async function xfrpc(
   return result;
 }
 
-/** A mapy.cz call that failed: HTTP error or an error `status` in the reply (e.g. 404 for a removed POI). */
+/**
+ * A mapy.cz call that failed: HTTP error, an error `status` in the reply (e.g. 404 for a removed POI),
+ * or an FRPC fault (`status` is its fault code, `statusMessage` its fault message).
+ */
 export class MapyError extends Error {
   readonly method: string;
   readonly status: number;
@@ -84,6 +87,15 @@ export class MapyError extends Error {
     this.method = method;
     this.status = status;
     this.statusMessage = statusMessage;
+  }
+}
+
+function parseReply(method: string, data: Uint8Array) {
+  try {
+    return parse(data);
+  } catch (e) {
+    if (e instanceof FrpcFault) throw new MapyError(method, e.faultCode, e.faultMessage);
+    throw e;
   }
 }
 

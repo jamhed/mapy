@@ -41,6 +41,18 @@ const TYPE_NULL = 12;
 
 export let surrogateFlag = false;
 
+/** A fault reply from the FRPC server. */
+export class FrpcFault extends Error {
+  readonly faultCode: number;
+  readonly faultMessage: string;
+  constructor(faultCode: number, faultMessage: string) {
+    super(`FRPC/${faultCode}: ${faultMessage}`);
+    this.name = 'FrpcFault';
+    this.faultCode = faultCode;
+    this.faultMessage = faultMessage;
+  }
+}
+
 let _hints: null | any = null;
 let _path: string[] = [];
 let _data: Uint8Array;
@@ -618,7 +630,7 @@ function _parse() {
     const num = _parseValue();
     const msg = _parseValue();
 
-    throw new Error(`FRPC/${num}: ${msg}`);
+    throw new FrpcFault(Number(num), String(msg));
   }
 
   switch (type) {
