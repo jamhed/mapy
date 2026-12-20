@@ -12,13 +12,17 @@
     "build": "rm -rf dist && tsc && tsc-esm-fix",
     "check": "prettier --check src && tsc --noEmit",
     "test": "pnpm build && node --test test/",
-    "pub": "pnpm check && pnpm build && pnpm publish",
+    "prepublishOnly": "pnpm check",
+    "prepack": "pnpm build",
     "lint": "prettier -w src"
   },
   "engines": {
     "node": ">=20"
   },
-  "repository": "github:jamhed/mapy",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jamhed/mapy.git"
+  },
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "tags": [

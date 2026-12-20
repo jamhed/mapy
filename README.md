@@ -112,3 +112,8 @@ const poi = await Detail.request("osm", 129440502, { lang: ["en"] }, new Refresh
 - `FileCache` creates its directory instead of throwing when it is missing.
 - Node.js 20 or later is required.
 - New exports: `Cache`, `InMemoryCache`, `FileCache`, `RefreshCache`, `MapyError` and the `Detail.Kind` type.
+
+## Releasing
+
+Bump `version` in `package.json` and push to `main`. The `npm-publish.yml` workflow runs the checks and tests,
+then publishes with npm trusted publishing (OIDC, with provenance) when that version is not yet on npm.

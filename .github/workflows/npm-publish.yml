@@ -1,0 +1,38 @@
+name: Publish to npm
+
+# Publishes when package.json's version is not yet on npm; uses npm trusted publishing (OIDC), no token.
+on:
+  push:
+    branches: main
+  workflow_dispatch:
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check
+      - run: pnpm test
+      - name: Check whether this version is published
+        id: version
+        run: |
+          v=$(node -p "require('./package.json').version")
+          if npm view "mapycz-api@$v" version >/dev/null 2>&1; then
+            echo "mapycz-api@$v is already on npm; nothing to publish"
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Publish
+        if: steps.version.outputs.publish == 'true'
+        run: npm publish --provenance --access public
