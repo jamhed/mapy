@@ -8,6 +8,7 @@
     "verbatimModuleSyntax": true,
     "sourceMap": true,
     "declarationMap": true,
+    "rootDir": "src",
     "outDir": "dist"
   },
   "include": ["src/**/*"]
