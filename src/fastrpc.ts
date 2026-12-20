@@ -93,6 +93,10 @@ function _decodeUTF8(length: number) {
     return result;
   }
 
+  if (_pointer + length > _data.length) {
+    throw new Error('Cannot read string from buffer');
+  }
+
   let c = 0,
     c1 = 0,
     c2 = 0,
@@ -148,6 +152,10 @@ function _decodeUTF8(length: number) {
       remain -= 5;
     }
 
+    if (pointer > data.length) {
+      throw new Error('Cannot read string from buffer');
+    }
+
     /* pokud bylo na vstupu nevalidni UTF-8, mohli jsme podlezt... */
     if (remain <= 0) {
       break;
@@ -192,51 +200,18 @@ function _encodeUTF8(str: string) {
   return result;
 }
 
+/**
+ * IEEE-754 double, little endian
+ */
 function _getDouble() {
-  let bytes: BYTES = [];
-  let index = 8;
-
-  while (index--) {
-    bytes[index] = _getByte();
+  if (_pointer + 8 > _data.length) {
+    throw new Error('Cannot read double from buffer');
   }
 
-  let sign = bytes[0] & 0x80 ? 1 : 0;
+  const view = new DataView(_data.buffer, _data.byteOffset + _pointer, 8);
+  _pointer += 8;
 
-  let exponent = (bytes[0] & 127) << 4;
-  exponent += bytes[1] >> 4;
-
-  if (exponent === 0) {
-    return Math.pow(-1, sign) * 0;
-  }
-
-  let mantissa = 0;
-  let byteIndex = 1;
-  let bitIndex = 3;
-  index = 1;
-
-  do {
-    let bitValue = bytes[byteIndex] & (1 << bitIndex) ? 1 : 0;
-    mantissa += bitValue * Math.pow(2, -index);
-
-    index++;
-    bitIndex--;
-    if (bitIndex < 0) {
-      bitIndex = 7;
-      byteIndex++;
-    }
-  } while (byteIndex < bytes.length);
-
-  if (exponent == 0x7ff) {
-    if (mantissa) {
-      return NaN;
-    } else {
-      return Math.pow(-1, sign) * Infinity;
-    }
-  }
-
-  exponent -= (1 << 10) - 1;
-
-  return Math.pow(-1, sign) * Math.pow(2, exponent) * (1 + mantissa);
+  return view.getFloat64(0, true);
 }
 
 /**
@@ -260,77 +235,13 @@ function _encodeInt(data: number) {
 }
 
 /**
- * Zakoduje IEEE-754 double
+ * Zakoduje IEEE-754 double, little endian
  */
 function _encodeDouble(num: number) {
-  let result: number[] = [];
+  const bytes = new Uint8Array(8);
+  new DataView(bytes.buffer).setFloat64(0, num, true);
 
-  let expBits = 11;
-  let fracBits = 52;
-  let bias = (1 << (expBits - 1)) - 1;
-  let sign = 0;
-  let exponent = 0;
-  let fraction = 0;
-
-  if (isNaN(num)) {
-    exponent = (1 << expBits) - 1;
-    fraction = 1;
-    sign = 0;
-  } else if (num === Infinity || num === -Infinity) {
-    exponent = (1 << expBits) - 1;
-    fraction = 0;
-    sign = num < 0 ? 1 : 0;
-  } else if (num === 0) {
-    exponent = 0;
-    fraction = 0;
-    sign = 1 / num === -Infinity ? 1 : 0;
-  } else {
-    /* normal number */
-    sign = num < 0 ? 1 : 0;
-
-    let abs = Math.abs(num);
-
-    if (abs >= Math.pow(2, 1 - bias)) {
-      let ln = Math.min(Math.floor(Math.log(abs) / Math.LN2), bias);
-
-      exponent = ln + bias;
-      fraction = abs * Math.pow(2, fracBits - ln) - Math.pow(2, fracBits);
-    } else {
-      exponent = 0;
-      fraction = abs / Math.pow(2, 1 - bias - fracBits);
-    }
-  }
-
-  let bits: number[] = [];
-
-  for (let i = fracBits; i > 0; i--) {
-    bits.push(fraction % 2 ? 1 : 0);
-    fraction = Math.floor(fraction / 2);
-  }
-
-  for (let i = expBits; i > 0; i--) {
-    bits.push(exponent % 2 ? 1 : 0);
-    exponent = Math.floor(exponent / 2);
-  }
-
-  bits.push(sign ? 1 : 0);
-
-  num = 0;
-  let index = 0;
-
-  while (bits.length) {
-    // @ts-ignore
-    num += (1 << index) * bits.shift();
-    index++;
-
-    if (index == 8) {
-      result.push(num);
-      num = 0;
-      index = 0;
-    }
-  }
-
-  return result;
+  return Array.from(bytes);
 }
 
 function _parseValue(): any {
@@ -463,7 +374,7 @@ function _serializeValue(result: BYTES, value: any) {
       break;
 
     case 'number':
-      if (_getHint() === 'float') {
+      if (_getHint() === 'float' || !Number.isInteger(value)) {
         /* float */
         let first = TYPE_DOUBLE << 3;
         let floatData = _encodeDouble(value);
@@ -472,6 +383,9 @@ function _serializeValue(result: BYTES, value: any) {
         _append(result, floatData);
       } else {
         /* int */
+        if (!Number.isSafeInteger(value)) {
+          throw new Error(`FRPC integer ${value} is outside the safe integer range`);
+        }
         let first = value >= 0 ? TYPE_INT8P : TYPE_INT8N;
         first = first << 3;
 
@@ -539,10 +453,11 @@ function _serializeArray(result: BYTES, data: any[]) {
 
 function _serializeStruct(result: BYTES, data: Dict) {
   let numMembers = 0;
-  let p;
 
-  for (p in data) {
-    numMembers++;
+  for (let p in data) {
+    if (data[p] !== undefined) {
+      numMembers++;
+    }
   }
 
   let first = TYPE_STRUCT << 3;
@@ -553,7 +468,13 @@ function _serializeStruct(result: BYTES, data: Dict) {
   _append(result, intData);
 
   for (let p in data) {
+    if (data[p] === undefined) {
+      continue;
+    }
     let strData = _encodeUTF8(p);
+    if (strData.length > 255) {
+      throw new Error(`FRPC struct key is longer than 255 bytes: ${p.slice(0, 32)}...`);
+    }
     result.push(strData.length);
     _append(result, strData);
     _path.push(p);
@@ -632,9 +553,12 @@ export function serialize(data: any, hints?: Hints) {
   _path = [];
   _hints = hints;
 
-  _serializeValue(result, data);
-
-  _hints = null;
+  try {
+    _serializeValue(result, data);
+  } finally {
+    _hints = null;
+    _path = [];
+  }
 
   return result;
 }
@@ -667,11 +591,19 @@ export function parse(data: Uint8Array) {
   _pointer = 0;
   _data = data;
 
+  try {
+    return _parse();
+  } finally {
+    _data = new Uint8Array();
+    _pointer = 0;
+  }
+}
+
+function _parse() {
   const magic1 = _getByte();
   const magic2 = _getByte();
 
   if (magic1 !== 0xca || magic2 !== 0x11) {
-    _data = new Uint8Array();
     throw new Error(`Missing FRPC magic`);
   }
 
@@ -686,20 +618,16 @@ export function parse(data: Uint8Array) {
     const num = _parseValue();
     const msg = _parseValue();
 
-    _data = new Uint8Array();
     throw new Error(`FRPC/${num}: ${msg}`);
   }
 
-  let result;
-
   switch (type) {
     case TYPE_RESPONSE:
-      result = _parseValue();
+      const result = _parseValue();
       if (_pointer < _data.length) {
-        _data = new Uint8Array();
         throw new Error(`Garbage after FRPC data`);
       }
-      break;
+      return result;
 
     case TYPE_CALL:
       const nameLength = _getInt(1);
@@ -710,16 +638,9 @@ export function parse(data: Uint8Array) {
         params.push(_parseValue());
       }
 
-      _data = new Uint8Array();
-
       return { method: name, params: params };
 
     default:
-      _data = new Uint8Array();
       throw new Error(`Unsupported TYPE ${type}`);
   }
-
-  _data = new Uint8Array();
-
-  return result;
 }
