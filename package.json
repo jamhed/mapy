@@ -11,6 +11,7 @@
   "scripts": {
     "build": "rm -rf dist && tsc && tsc-esm-fix",
     "check": "prettier --check src && tsc --noEmit",
+    "test": "pnpm build && node --test test/",
     "pub": "pnpm check && pnpm build && pnpm publish",
     "lint": "prettier -w src"
   },
