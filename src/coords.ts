@@ -5,7 +5,10 @@ export class Coord {
     public x: number = 0,
     public y: number = 0
   ) {}
-  static fromWGS84(lonD: any, latD: any) {
+  /** Parses "50.1N 14.4E", "N50 30 E14 24" and the like; S and W are negative. */
+  static fromWGS84(lonlat: string): Coord;
+  static fromWGS84(lon: number | string, lat: number | string): Coord;
+  static fromWGS84(lonD: any, latD?: any): Coord {
     if (arguments.length == 1) {
       var pair = this._splitWGS84(arguments[0]);
       lonD = pair[0];
@@ -34,6 +37,7 @@ export class Coord {
     var result = 0;
     var wgs_re = /-?\d+([.,]\d*)?/g;
     var lo_re = /^\s*[ws]|[ws]\s*$/i;
+    var hi_re = /^\s*[ne]|[ne]\s*$/i;
     var parts = str.match(wgs_re);
     if (!parts) {
       return result;
@@ -44,10 +48,11 @@ export class Coord {
       result += Math.abs(parseFloat(num)) / exp;
       exp *= 60;
     }
-    if (parts[0].startsWith('-')) {
-      result *= -1;
+    var minus = parts[0].startsWith('-');
+    if (minus && hi_re.test(str)) {
+      throw new Error(`A minus sign contradicts the N/E hemisphere: ${str}`);
     }
-    if (lo_re.test(str)) {
+    if (minus || lo_re.test(str)) {
       result *= -1;
     }
     return result;

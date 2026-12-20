@@ -34,3 +34,12 @@ test('toCoords round-trips and throws on a string cut short after an x value', (
   const x = Math.round(((14.4 + 180) * (1 << 28)) / 360);
   assert.throws(() => Coord.toCoords(Coord._serializeNumber(x, x)), /after an x value/);
 });
+
+test('a minus sign and S/W together give one negative sign; a minus with N/E throws', () => {
+  assert.deepEqual(Coord.fromWGS84('-50S -14W').toWGS84(), [-14, -50]);
+  assert.deepEqual(Coord.fromWGS84('S-50 W-14').toWGS84(), [-14, -50]);
+  assert.equal(Coord._fromWGS84str('-12 30 W'), -12.5);
+  assert.throws(() => Coord.fromWGS84('-50N 14E'), /minus sign/);
+  assert.throws(() => Coord.fromWGS84('50N -14E'), /minus sign/);
+  assert.throws(() => Coord._fromWGS84str('-12 30 E'), /minus sign/);
+});
