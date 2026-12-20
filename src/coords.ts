@@ -33,7 +33,7 @@ export class Coord {
   static _fromWGS84str(str: string) {
     var result = 0;
     var wgs_re = /-?\d+([.,]\d*)?/g;
-    var lo_re = /[ws] *$/gi;
+    var lo_re = /^\s*[ws]|[ws]\s*$/i;
     var parts = str.match(wgs_re);
     if (!parts) {
       return result;
@@ -41,10 +41,13 @@ export class Coord {
     var exp = 1;
     for (var i = 0; i < parts.length; i++) {
       var num = parts[i].replace(/,/g, '.');
-      result += parseFloat(num) / exp;
+      result += Math.abs(parseFloat(num)) / exp;
       exp *= 60;
     }
-    if (str.match(lo_re)) {
+    if (parts[0].startsWith('-')) {
+      result *= -1;
+    }
+    if (lo_re.test(str)) {
       result *= -1;
     }
     return result;
@@ -77,6 +80,9 @@ export class Coord {
         results.push(this.fromWGS84(x, y));
       }
       coordIndex = (coordIndex + 1) % 2;
+    }
+    if (coordIndex) {
+      throw new Error('Coordinate string ends after an x value.');
     }
     return results;
   }
@@ -169,7 +175,7 @@ export class Coord {
         divisor /= 60;
         str += chars[j];
       }
-      str += input[i] > 0 ? suffixes[i][0] : suffixes[i][1];
+      str += input[i] >= 0 ? suffixes[i][0] : suffixes[i][1];
       output.push(str);
     }
     return output;
