@@ -1,23 +1,32 @@
 import { type Cache, FileCache } from './cache';
 import { baseUrl } from './config';
 import logger from './logger';
-import { MapyError } from './request';
+import { errorMessage, failOnErrorStatus, fetchOrFail, MapyError } from './request';
 
 export async function request(
-  params: Partial<Request> = { count: 5, lang: 'en' },
+  params: Partial<Request> = {},
   cacher: Cache = new FileCache()
 ): Promise<Result[]> {
+  const merged = { count: 5, lang: 'en', ...params };
   const url = new URL(baseUrl + '/suggest');
-  const key = cacher.key({ ...params, request: url });
+  const key = cacher.key({ ...merged, request: url });
   const cached = await cacher.get(key);
-  if (cached !== undefined) return cached;
-  logger.info({ url }, 'fetching');
-  Object.entries(params).forEach(([key, value]) => url.searchParams.set(key, value.toString()));
-  const response = await fetch(url);
-  if (!response.ok) throw new MapyError('suggest', response.status, response.statusText);
-  const decodedResponse = (await response.json()) as Response;
-  cacher.set(key, decodedResponse.result);
-  return decodedResponse.result;
+  if (Array.isArray(cached)) return cached;
+  for (const [name, value] of Object.entries(merged)) {
+    if (value !== undefined && value !== null) url.searchParams.set(name, String(value));
+  }
+  logger.debug({ url }, 'fetching');
+  const response = await fetchOrFail('suggest', url);
+  let body: Response;
+  try {
+    body = await response.json();
+  } catch (e) {
+    throw new MapyError('suggest', 0, errorMessage(e), { cause: e });
+  }
+  await failOnErrorStatus('suggest', body, cacher, key);
+  if (!Array.isArray(body?.result)) throw new MapyError('suggest', 0, 'no result array in reply');
+  await cacher.set(key, body.result);
+  return body.result;
 }
 
 export interface Request {
