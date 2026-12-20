@@ -1,7 +1,8 @@
 import { type Cache, FileCache } from './cache';
 import { baseUrl } from './config';
 import logger from './logger';
-import { errorMessage, failOnErrorStatus, fetchOrFail, MapyError } from './request';
+import { MapyError } from './error';
+import { errorMessage, failOnErrorStatus, fetchOrFail } from './http';
 
 export async function request(
   params: Partial<Request> = {},
@@ -16,7 +17,7 @@ export async function request(
     if (value !== undefined && value !== null) url.searchParams.set(name, String(value));
   }
   logger.debug({ url }, 'fetching');
-  const response = await fetchOrFail('suggest', url);
+  const response = await fetchOrFail('suggest', url, {}, cacher, key);
   let body: Response;
   try {
     body = await response.json();

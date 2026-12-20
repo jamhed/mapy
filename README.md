@@ -17,9 +17,10 @@ const response = await Route.request(
 );
 ```
 
-The reply must have an `altRoutes` array; the per-leg statuses inside it (`altRoutes[].routes[].routes[].status`) are
-not checked. Each route's `altitude` carries `gain` and `loss`, filled from `elevationGain`/`elevationLoss` when the API
-sends only those; when the API sends neither, both are 0.
+The reply must have an `altRoutes` array of objects; the per-leg statuses inside it
+(`altRoutes[].routes[].routes[].status`) are not checked. A route's `altitude` is optional; when present it carries
+`gain` and `loss`, filled from `elevationGain`/`elevationLoss` when the API sends only those; when the API sends
+neither, both are 0.
 
 ## Point of interest
 
@@ -59,9 +60,11 @@ caused it, `cause`:
 - an HTTP error: its HTTP status;
 - an error `status` (400 or above) in the reply, such as 404 for a removed POI: that status;
 - an FRPC fault: its fault code and message;
-- a network error, a timeout (`timeout` option of `xfrpc`, in milliseconds), a reply that cannot be decoded, or a reply
-  without the expected data (a Detail reply without `poi`, a Route reply without `altRoutes`, a Suggest reply without
-  a `result` array): status 0.
+- a request that cannot be built (an argument FRPC cannot encode, such as an integer beyond the safe range, or a
+  `timeout` that is not a whole number of milliseconds from 0 to 2147483647), a network error, a timeout (`timeout`
+  option of `xfrpc`), a reply that cannot be decoded, or a reply without the expected data (a Detail reply whose `poi`
+  is not an object, a Route reply whose `altRoutes` is not an array of objects, a Suggest reply without a `result`
+  array): status 0.
 
 Error and invalid replies are never cached. A cache I/O error other than a miss rejects as it is.
 
@@ -69,11 +72,13 @@ Error and invalid replies are never cached. A cache I/O error other than a miss 
 
 Requests take an optional cache (default `new FileCache('cache')`, which creates its directory if missing). Request
 functions look an entry up with `get`, which resolves to `undefined` on a miss; a cached entry with an error status or
-without the expected data counts as a miss and is overwritten. `FileCache` deletes a corrupt entry and treats it as a
-miss, writes each entry atomically, and accepts only the 32-digit hex keys that `key()` makes.
+without the expected data counts as a miss and is overwritten. `FileCache` treats a corrupt entry as a miss (with a
+warning) and leaves it for the refetch to overwrite, writes each entry atomically, and accepts only the 32-digit hex
+keys that `key()` makes. The `xfrpc` cache key (Detail, Route) is derived from the encoded call, the URL and the
+headers.
 
-To fetch one query again and overwrite its entry, wrap the cache in `RefreshCache`. A reply with status 404 or 410
-deletes the entry, so refreshing a removed POI clears it:
+To fetch one query again and overwrite its entry, wrap the cache in `RefreshCache`. An HTTP status or a reply status of
+404 or 410 deletes the entry, so refreshing a removed POI clears it:
 
 ```ts
 import { Detail, FileCache, RefreshCache } from "mapycz-api";
@@ -98,7 +103,9 @@ const poi = await Detail.request("osm", 129440502, { lang: ["en"] }, new Refresh
 
 - `Detail.request` rejects for a removed POI (status 404) instead of resolving with `undefined`.
 - Route `altitude`: `gain` and `loss` are the canonical fields; `elevationGain` and `elevationLoss` are deprecated
-  aliases. The legacy `altitude`, `geometryCode` and `lengths` fields are now optional.
+  aliases. The legacy `altitude`, `geometryCode` and `lengths` fields are now optional, and so is `AltRoute.altitude`.
+- `xfrpc` cache keys changed, so existing Detail and Route cache entries miss once after the upgrade and are
+  fetched again.
 - A custom `Cache` subclass gains `delete(key)`, and its `get(key)` must resolve to `undefined` on a miss: request
   functions no longer call `is(key)`.
 - Cache writes are awaited, so a failed write rejects the request.

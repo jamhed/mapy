@@ -1,5 +1,6 @@
 import { Cache, FileCache } from './cache';
 import { baseUrl } from './config';
+import { isObject } from './http';
 import { xfrpc } from './request';
 
 export async function request(
@@ -13,7 +14,7 @@ export async function request(
     [kind, id, detail],
     { url: baseUrl + '/poiagg' },
     cacher,
-    (r) => !!r?.poi,
+    (r) => isObject(r?.poi),
     `no poi in reply for ${kind}/${id}`
   );
   return re.poi as Poi;

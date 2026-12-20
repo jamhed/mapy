@@ -1,6 +1,7 @@
 import { Cache, FileCache } from './cache';
 import { baseUrl } from './config';
 import { Coord } from './coords';
+import { isObject } from './http';
 import { xfrpc } from './request';
 
 export interface Point {
@@ -78,10 +79,11 @@ export async function request(
     ],
     { url: baseUrl + '/tplanner' },
     cacher,
-    (r) => Array.isArray(r?.altRoutes)
+    (r) => Array.isArray(r?.altRoutes) && r.altRoutes.every(isObject),
+    'altRoutes is not an array of objects'
   );
-  for (const route of response.altRoutes ?? []) {
-    if (route.altitude) route.altitude = normalizeAltitude(route.altitude);
+  for (const route of response.altRoutes) {
+    if (isObject(route.altitude)) route.altitude = normalizeAltitude(route.altitude);
   }
   return response;
 }
@@ -109,7 +111,8 @@ export interface AltRoute {
   popupMark: number[];
   popupAzimuth: number;
   routeWaypoints: string;
-  altitude: Altitude;
+  /** Absent when the API sends no elevation profile. */
+  altitude?: Altitude;
 }
 
 export interface CountryDaum {

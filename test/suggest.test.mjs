@@ -19,7 +19,7 @@ function mockFetch(body) {
   return calls;
 }
 
-test('defaults are merged, the cache key uses the merged params, and the write is awaited', async () => {
+test('defaults are merged and the cache key uses the merged params', async () => {
   const cache = new InMemoryCache();
   const calls = mockFetch({ result: [{ sentence: 'Praha' }] });
   assert.deepEqual(await Suggest.request({ phrase: 'Praha' }, cache), [{ sentence: 'Praha' }]);
@@ -75,14 +75,48 @@ test('a cached non-array value is a miss', async () => {
   assert.deepEqual(cache.store[key], [{ sentence: 'fresh' }]);
 });
 
-test('RefreshCache: a 404 reply deletes the entry', async () => {
+test('RefreshCache: a 404 or 410 body or HTTP status deletes the entry; 500 keeps it', async () => {
+  const replies = {
+    body: (status) => ({ status, statusMessage: 'gone' }),
+    http: (status) => () => new Response('', { status, statusText: 'gone' })
+  };
+  for (const [path, reply] of Object.entries(replies)) {
+    for (const [status, kept] of [
+      [404, false],
+      [410, false],
+      [500, true]
+    ]) {
+      const cache = new InMemoryCache();
+      mockFetch({ result: [{ sentence: 'z' }] });
+      await Suggest.request({ phrase: 'z' }, cache);
+      mockFetch(reply(status));
+      await assert.rejects(
+        Suggest.request({ phrase: 'z' }, new RefreshCache(cache)),
+        (e) => e instanceof MapyError && e.status === status
+      );
+      assert.equal(Object.keys(cache.store).length, kept ? 1 : 0, `${path} ${status}`);
+    }
+  }
+});
+
+test('the cache write is awaited: the call settles only after set, and a failed set rejects it', async () => {
   const cache = new InMemoryCache();
-  mockFetch({ result: [{ sentence: 'z' }] });
-  await Suggest.request({ phrase: 'z' }, cache);
-  mockFetch({ status: 404, statusMessage: 'gone' });
-  await assert.rejects(
-    Suggest.request({ phrase: 'z' }, new RefreshCache(cache)),
-    (e) => e instanceof MapyError && e.status === 404
-  );
-  assert.deepEqual(cache.store, {});
+  let release;
+  const gate = new Promise((resolve) => (release = resolve));
+  cache.set = async () => {
+    await gate;
+  };
+  mockFetch({ result: [{ sentence: 'w' }] });
+  let settled = false;
+  const pending = Suggest.request({ phrase: 'w' }, cache).finally(() => (settled = true));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(settled, false);
+  release();
+  assert.deepEqual(await pending, [{ sentence: 'w' }]);
+
+  const writeError = new Error('disk full');
+  cache.set = async () => {
+    throw writeError;
+  };
+  await assert.rejects(Suggest.request({ phrase: 'v' }, cache), (e) => e === writeError);
 });

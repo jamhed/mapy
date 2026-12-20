@@ -4,7 +4,7 @@ import { afterEach, test } from 'node:test';
 process.env.MAPY_LOG_LEVEL ??= 'silent';
 const { xfrpc, Detail, Route, InMemoryCache, RefreshCache, MapyError } =
   await import('../dist/index.js');
-const { serialize } = await import('../dist/fastrpc.js');
+const { serialize, parse } = await import('../dist/fastrpc.js');
 
 const URL_ = 'http://mapy.test/RPC2';
 const realFetch = globalThis.fetch;
@@ -51,10 +51,17 @@ test('network error and timeout reject with MapyError status 0 and a cause', asy
     return true;
   });
 
-  globalThis.fetch = (_url, init) =>
-    new Promise((_resolve, reject) =>
-      init.signal.addEventListener('abort', () => reject(init.signal.reason))
-    );
+  // Why: AbortSignal.timeout's timer is unreferenced; without a referenced handle Node 20 exits the loop early.
+  globalThis.fetch = async (_url, init) => {
+    const keepAlive = setTimeout(() => {}, 10_000);
+    try {
+      await new Promise((_resolve, reject) =>
+        init.signal.addEventListener('abort', () => reject(init.signal.reason), { once: true })
+      );
+    } finally {
+      clearTimeout(keepAlive);
+    }
+  };
   await assert.rejects(xfrpc('m', [], { url: URL_, timeout: 20 }, new InMemoryCache()), (e) => {
     assert.ok(e instanceof MapyError);
     assert.equal(e.status, 0);
@@ -130,26 +137,91 @@ test('Detail: a reply without poi is not cached, throws, and is refetched', asyn
   assert.equal(again.length, 1);
 });
 
-test('RefreshCache: a 404 or 410 reply deletes the entry; other errors keep it', async () => {
-  for (const [status, kept] of [
-    [404, false],
-    [410, false],
-    [500, true]
-  ]) {
-    const cache = new InMemoryCache();
-    mockFetch({ status: 200, poi: { id: 1 } });
-    await Detail.request('osm', 1, {}, cache);
-    mockFetch({ status, statusMessage: 'gone' });
-    await assert.rejects(Detail.request('osm', 1, {}, new RefreshCache(cache)), (e) => {
-      assert.ok(e instanceof MapyError);
-      assert.equal(e.status, status);
-      return true;
-    });
-    assert.equal(Object.keys(cache.store).length, kept ? 1 : 0, `status ${status}`);
+test('RefreshCache: a 404 or 410 body or HTTP status deletes the entry; other errors keep it', async () => {
+  const replies = {
+    body: (status) => ({ status, statusMessage: 'gone' }),
+    http: (status) => () => new Response('', { status, statusText: 'gone' })
+  };
+  for (const [path, reply] of Object.entries(replies)) {
+    for (const [status, kept] of [
+      [404, false],
+      [410, false],
+      [500, true]
+    ]) {
+      const cache = new InMemoryCache();
+      mockFetch({ status: 200, poi: { id: 1 } });
+      await Detail.request('osm', 1, {}, cache);
+      mockFetch(reply(status));
+      await assert.rejects(Detail.request('osm', 1, {}, new RefreshCache(cache)), (e) => {
+        assert.ok(e instanceof MapyError);
+        assert.equal(e.status, status);
+        return true;
+      });
+      assert.equal(Object.keys(cache.store).length, kept ? 1 : 0, `${path} ${status}`);
+    }
   }
 });
 
-test('Route: both altitude formats are normalised; missing altRoutes throws', async () => {
+test('Detail: a poi that is not an object is rejected and not cached', async () => {
+  for (const poi of ['bogus', 1, [], null]) {
+    const cache = new InMemoryCache();
+    mockFetch({ status: 200, poi });
+    await assert.rejects(
+      Detail.request('osm', 7, {}, cache),
+      (e) => e instanceof MapyError && e.status === 0,
+      JSON.stringify(poi)
+    );
+    assert.deepEqual(cache.store, {});
+  }
+});
+
+test('Route: sends criterion 123 for bike3 and coordinate-only points', async () => {
+  const calls = mockFetch({ status: 200, altRoutes: [] });
+  await Route.request({ x: 14.4, y: 50.1 }, { x: 14.5, y: 50.2 }, 'bike3', {}, new InMemoryCache());
+  const call = parse(new Uint8Array(calls[0].init.body));
+  assert.equal(call.method, 'alterRoute');
+  const [[start, end], options] = call.params;
+  assert.equal(start.routeParams.criterion, 123);
+  assert.deepEqual([start.source, start.id], ['coor', '14.4,50.1']);
+  assert.deepEqual([end.source, end.id], ['coor', '14.5,50.2']);
+  assert.deepEqual(options.tollExcludeCountries, []);
+});
+
+test('Route: altRoutes must be an array of objects; altitude is optional', async () => {
+  for (const altRoutes of [undefined, [null], [1], [[]]]) {
+    const cache = new InMemoryCache();
+    mockFetch({ status: 200, altRoutes });
+    await assert.rejects(
+      Route.request({ x: 14.4, y: 50.1 }, { x: 14.5, y: 50.2 }, 'fast', {}, cache),
+      (e) => e instanceof MapyError && e.status === 0,
+      JSON.stringify(altRoutes)
+    );
+    assert.deepEqual(cache.store, {});
+  }
+  mockFetch({ status: 200, altRoutes: [{}] });
+  const response = await Route.request(
+    { x: 14.4, y: 50.1 },
+    { x: 14.5, y: 50.2 },
+    'fast',
+    {},
+    new InMemoryCache()
+  );
+  assert.deepEqual(response.altRoutes, [{}]);
+});
+
+test('Route: a cached invalid altRoutes is refetched', async () => {
+  const cache = new InMemoryCache();
+  mockFetch({ status: 200, altRoutes: [] });
+  await Route.request({ x: 1, y: 2 }, { x: 3, y: 4 }, 'fast', {}, cache);
+  const [key] = Object.keys(cache.store);
+  cache.store[key] = { status: 200, altRoutes: [null] };
+  const calls = mockFetch({ status: 200, altRoutes: [{ totalLength: 5 }] });
+  const response = await Route.request({ x: 1, y: 2 }, { x: 3, y: 4 }, 'fast', {}, cache);
+  assert.deepEqual(response.altRoutes, [{ totalLength: 5 }]);
+  assert.equal(calls.length, 1);
+});
+
+test('Route: both altitude formats are normalised', async () => {
   mockFetch({
     status: 200,
     altRoutes: [
@@ -173,12 +245,6 @@ test('Route: both altitude formats are normalised; missing altRoutes throws', as
     [current.gain, current.loss, current.elevationGain, current.elevationLoss],
     [7, 1, 7, 1]
   );
-
-  mockFetch({ status: 200 });
-  await assert.rejects(
-    Route.request({ x: 14.4, y: 50.1 }, { x: 14.5, y: 50.2 }, 'fast', {}, new InMemoryCache()),
-    (e) => e instanceof MapyError && e.status === 0
-  );
 });
 
 test('FRPC fault rejects with MapyError carrying the fault code and message', async () => {
@@ -200,4 +266,46 @@ test('a cache I/O error propagates as it is', async () => {
   };
   mockFetch({ status: 200 });
   await assert.rejects(xfrpc('m', [], { url: URL_ }, cache), (e) => e === ioError);
+});
+
+test('a rejected cache write rejects the call', async () => {
+  const cache = new InMemoryCache();
+  const writeError = new Error('disk full');
+  cache.set = async () => {
+    throw writeError;
+  };
+  mockFetch({ status: 200 });
+  await assert.rejects(xfrpc('m', [], { url: URL_ }, cache), (e) => e === writeError);
+});
+
+test('null, NaN, Infinity and -Infinity arguments get distinct cache keys', async () => {
+  const cache = new InMemoryCache();
+  const calls = mockFetch({ status: 200 });
+  for (const arg of [null, NaN, Infinity, -Infinity, null]) {
+    await xfrpc('m', [arg], { url: URL_ }, cache);
+  }
+  assert.equal(calls.length, 4);
+  assert.equal(Object.keys(cache.store).length, 4);
+});
+
+test('an unencodable argument or a bad timeout rejects with MapyError status 0 before fetching', async () => {
+  const calls = mockFetch({ status: 200 });
+  for (const args of [[2 ** 53], [undefined], [{ ['k'.repeat(256)]: 1 }]]) {
+    await assert.rejects(xfrpc('m', args, { url: URL_ }, new InMemoryCache()), (e) => {
+      assert.ok(e instanceof MapyError);
+      assert.equal(e.status, 0);
+      assert.ok(e.cause instanceof Error);
+      return true;
+    });
+  }
+  for (const timeout of [0.1, -1, 2 ** 31, NaN, Infinity]) {
+    await assert.rejects(
+      xfrpc('m', [], { url: URL_, timeout }, new InMemoryCache()),
+      (e) => e instanceof MapyError && e.status === 0 && /timeout/.test(e.statusMessage),
+      String(timeout)
+    );
+  }
+  assert.equal(calls.length, 0);
+  await xfrpc('m', [], { url: URL_, timeout: 2 ** 31 - 1 }, new InMemoryCache());
+  assert.equal(calls.length, 1);
 });
