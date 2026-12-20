@@ -11,12 +11,15 @@ export interface Header {
 }
 
 export interface Options {
+  /** Request timeout in milliseconds; 0 means none. */
   timeout: number;
   hints: Hints;
   url: string;
+  /** Unused in Node. */
   hashId: string;
   headers: Array<Header>;
   type: 'frpc';
+  /** Unused in Node. */
   withCredentials: boolean;
 }
 
@@ -55,7 +58,8 @@ export async function xfrpc(
   const response = await fetch(_options.url, {
     body: new Uint8Array(serializeCall(method, args, _options.hints)),
     method: 'POST',
-    headers
+    headers,
+    signal: _options.timeout > 0 ? AbortSignal.timeout(_options.timeout) : undefined
   });
   if (!response.ok) {
     throw new MapyError(method, response.status, response.statusText);
