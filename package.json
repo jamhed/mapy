@@ -10,10 +10,12 @@
   },
   "scripts": {
     "build": "rm -rf dist && tsc && tsc-esm-fix",
-    "typecheck": "tsc --noEmit",
     "check": "prettier --check src && tsc --noEmit",
     "pub": "pnpm check && pnpm build && pnpm publish",
     "lint": "prettier -w src"
+  },
+  "engines": {
+    "node": ">=20"
   },
   "repository": "github:jamhed/mapy",
   "main": "dist/index.js",
@@ -36,7 +38,7 @@
     "dist"
   ],
   "devDependencies": {
-    "@types/cacache": "^20.0.1",
+    "@types/node": "^20.19.43",
     "prettier": "^3.10.3",
     "tsc-esm-fix": "^3.1.2",
     "typescript": "^7.1.2"
