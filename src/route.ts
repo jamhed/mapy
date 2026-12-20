@@ -4,8 +4,8 @@ import { Coord } from './coords';
 import { xfrpc } from './request';
 
 export interface Point {
-  source: string | undefined;
-  id: number | undefined;
+  source?: string;
+  id?: number;
   x: number;
   y: number;
 }
@@ -18,7 +18,7 @@ function makeSource(p: Point) {
 }
 
 export interface Options {
-  tollExcludeCountries: [];
+  tollExcludeCountries: string[];
   isPlanable: boolean;
   publicPlanable: boolean;
   useTraffic: boolean;
@@ -32,7 +32,7 @@ const routeTypeMap = {
   short_toll: 114,
   bike1: 121,
   bike2: 122,
-  bike3: 122,
+  bike3: 123,
   turist1: 131,
   turist2: 132,
   bus: 191
