@@ -77,7 +77,8 @@ export async function request(
       }
     ],
     { url: baseUrl + '/tplanner' },
-    cacher
+    cacher,
+    (r) => Array.isArray(r?.altRoutes)
   );
   for (const route of response.altRoutes ?? []) {
     if (route.altitude) route.altitude = normalizeAltitude(route.altitude);

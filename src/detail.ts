@@ -1,6 +1,6 @@
 import { Cache, FileCache } from './cache';
 import { baseUrl } from './config';
-import { MapyError, xfrpc } from './request';
+import { xfrpc } from './request';
 
 export async function request(
   kind: Kind,
@@ -8,12 +8,18 @@ export async function request(
   detail: Partial<RequestDetail>,
   cacher: Cache = new FileCache()
 ): Promise<Poi> {
-  const re = await xfrpc('detail', [kind, id, detail], { url: baseUrl + '/poiagg' }, cacher);
-  if (!re?.poi) throw new MapyError('detail', 404, `no poi for ${kind}/${id}`);
+  const re = await xfrpc(
+    'detail',
+    [kind, id, detail],
+    { url: baseUrl + '/poiagg' },
+    cacher,
+    (r) => !!r?.poi,
+    `no poi in reply for ${kind}/${id}`
+  );
   return re.poi as Poi;
 }
 
-type Kind = 'osm' | 'muni' | string;
+export type Kind = 'osm' | 'muni' | (string & {});
 
 export interface RequestDetail {
   fetchPhoto: boolean;
